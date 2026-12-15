@@ -1,0 +1,117 @@
+#pragma once
+#include <juce_core/juce_core.h>
+#include <juce_dsp/juce_dsp.h>
+#include <atomic>
+#include <cmath>
+
+/*  Keeps the most recent samples of one track and turns them into the same
+    numbers the Oto-map page shows: pan, width, phase correlation, level,
+    24 frequency bands (pan + dB each) and a thin set of L/R points for the
+    Mid/Side scope. Band edges and dB scaling match the page's live input.  */
+class Analyzer
+{
+public:
+    static constexpr int fftOrder = 12, fftSize = 1 << fftOrder, ringSize = fftSize * 2;
+    static constexpr int numBands = 24, numPoints = 256;
+    static constexpr double fMin = 40.0, fMax = 16000.0;
+
+    Analyzer() : fft (fftOrder), window ((size_t) fftSize, juce::dsp::WindowingFunction<float>::blackman, false)
+    {
+        ringL.calloc (ringSize); ringR.calloc (ringSize);
+        bufL.calloc (fftSize); bufR.calloc (fftSize);
+        fftL.calloc (fftSize * 2); fftR.calloc (fftSize * 2);
+    }
+
+    void prepare (double newSampleRate) { sampleRate.store (newSampleRate > 0 ? newSampleRate : 44100.0); }
+
+    /* audio thread: copy samples in, never blocks */
+    void push (const float* l, const float* r, int n) noexcept
+    {
+        int w = writePos.load (std::memory_order_relaxed);
+        for (int i = 0; i < n; ++i)
+        {
+            ringL[w] = l[i];
+            ringR[w] = r != nullptr ? r[i] : l[i];
+            w = (w + 1) & (ringSize - 1);
+        }
+        writePos.store (w, std::memory_order_release);
+        lastPushMs.store (juce::Time::getMillisecondCounter(), std::memory_order_relaxed);
+    }
+
+    /* analysis thread: returns a JSON object body like {"pan":..,"b":[..],"p":[..]} without braces of id/name */
+    juce::String analyseToJson()
+    {
+        const int w = writePos.load (std::memory_order_acquire);
+        for (int i = 0; i < fftSize; ++i)
+        {
+            const int idx = (w - fftSize + i + ringSize) & (ringSize - 1);
+            bufL[i] = ringL[idx]; bufR[i] = ringR[idx];
+        }
+        const bool stale = juce::Time::getMillisecondCounter() - lastPushMs.load() > 500;
+        if (stale) { juce::zeromem (bufL.get(), sizeof (float) * fftSize); juce::zeromem (bufR.get(), sizeof (float) * fftSize); }
+
+        double sL = 0, sR = 0, sLR = 0;
+        for (int i = 0; i < fftSize; ++i) { const double l = bufL[i], r = bufR[i]; sL += l * l; sR += r * r; sLR += l * r; }
+        const double n = fftSize;
+        const double rmsL = std::sqrt (sL / n), rmsR = std::sqrt (sR / n);
+        const double pan = (rmsL + rmsR) > 1e-9 ? (rmsR - rmsL) / (rmsR + rmsL) : 0.0;
+        const double den = std::sqrt (sL * sR);
+        const double corr = den > 1e-12 ? juce::jlimit (-1.0, 1.0, sLR / den) : 1.0;
+        const double db = 10.0 * std::log10 ((sL + sR) / (2 * n) + 1e-12);
+
+        /* spectrum: blackman window, power normalised by N^2 (same as AnalyserNode dB) */
+        for (int i = 0; i < fftSize; ++i) { fftL[i] = bufL[i]; fftR[i] = bufR[i]; }
+        juce::zeromem (fftL.get() + fftSize, sizeof (float) * fftSize);
+        juce::zeromem (fftR.get() + fftSize, sizeof (float) * fftSize);
+        window.multiplyWithWindowingTable (fftL.get(), (size_t) fftSize);
+        window.multiplyWithWindowingTable (fftR.get(), (size_t) fftSize);
+        fft.performFrequencyOnlyForwardTransform (fftL.get(), true);
+        fft.performFrequencyOnlyForwardTransform (fftR.get(), true);
+
+        double EL[numBands] = {}, ER[numBands] = {};
+        const double sr = sampleRate.load(), norm = 1.0 / (n * n);
+        for (int k = 1; k < fftSize / 2; ++k)
+        {
+            const double f = k * sr / n;
+            if (f < fMin || f >= fMax) continue;
+            const int b = (int) std::floor (std::log (f / fMin) / std::log (fMax / fMin) * numBands);
+            if (b < 0 || b >= numBands) continue;
+            EL[b] += (double) fftL[k] * fftL[k] * norm;
+            ER[b] += (double) fftR[k] * fftR[k] * norm;
+        }
+
+        juce::String s;
+        s.preallocateBytes (8192);
+        s << "\"pan\":" << num (pan) << ",\"corr\":" << num (corr) << ",\"width\":" << num ((1.0 - corr) / 2.0)
+          << ",\"db\":" << num (db, 1) << ",\"msL\":" << num (sL / n, 6) << ",\"msR\":" << num (sR / n, 6) << ",\"b\":[";
+        for (int b = 0; b < numBands; ++b)
+        {
+            const double a = std::sqrt (EL[b]), c = std::sqrt (ER[b]), t = a + c;
+            if (b) s << ",";
+            s << num (t > 1e-12 ? (c - a) / t : 0.0) << "," << num (10.0 * std::log10 ((EL[b] + ER[b]) / 2.0 + 1e-14), 1);
+        }
+        s << "],\"p\":[";
+        const int step = fftSize / numPoints;
+        for (int i = 0; i < numPoints; ++i)
+        {
+            if (i) s << ",";
+            s << num (bufL[i * step], 3) << "," << num (bufR[i * step], 3);
+        }
+        s << "]";
+        return s;
+    }
+
+private:
+    static juce::String num (double v, int places = 3)
+    {
+        if (! std::isfinite (v)) v = 0;
+        return juce::String (v, places, false);
+    }
+
+    juce::dsp::FFT fft;
+    juce::dsp::WindowingFunction<float> window;
+    juce::HeapBlock<float> ringL, ringR, bufL, bufR, fftL, fftR;
+    std::atomic<int> writePos { 0 };
+    std::atomic<juce::uint32> lastPushMs { 0 };
+    std::atomic<double> sampleRate { 44100.0 };
+};

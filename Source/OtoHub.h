@@ -1,0 +1,55 @@
+#pragma once
+#include <juce_core/juce_core.h>
+#include <memory>
+#include <vector>
+
+/*  One hub per host process, shared by every Oto-map Send instance
+    (juce::SharedResourcePointer creates it with the first instance and
+    deletes it with the last). It serves the analysis of all instances to the
+    Oto-map web page as Server-Sent Events on http://127.0.0.1:47310/stream.
+    Only numbers leave the plugin, never audio, and only to this computer.  */
+class OtoHub
+{
+public:
+    static constexpr int port = 47310;
+    static constexpr int framesPerSecond = 20;
+
+    struct Source
+    {
+        virtual ~Source() = default;
+        virtual juce::String getSourceId() const = 0;
+        virtual juce::String getDisplayName() const = 0;
+        virtual juce::String getGroupId() const = 0;
+        virtual juce::String analyseToJson() = 0;   // called on the hub thread
+    };
+
+    OtoHub();
+    ~OtoHub();
+
+    void add (Source* s);
+    void remove (Source* s);
+
+    bool isServing() const noexcept     { return serving.load(); }
+    int  getNumClients() const noexcept { return numClients.load(); }
+
+    /* builds one frame of JSON for all sources (public for tests) */
+    juce::String buildFrame();
+
+private:
+    class ServerThread;
+    class BroadcastThread;
+
+    void acceptClient (std::unique_ptr<juce::StreamingSocket> s);
+    void broadcast (const juce::String& frame);
+
+    juce::CriticalSection sourceLock, clientLock;
+    juce::Array<Source*> sources;
+    std::vector<std::unique_ptr<juce::StreamingSocket>> clients;
+    std::atomic<bool> serving { false };
+    std::atomic<int> numClients { 0 };
+
+    std::unique_ptr<ServerThread> server;
+    std::unique_ptr<BroadcastThread> broadcaster;
+
+    JUCE_DECLARE_NON_COPYABLE (OtoHub)
+};

@@ -1,0 +1,55 @@
+name: Build macOS plug-in
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tools
+        run: command -v ninja || brew install ninja
+
+      - name: Configure (universal: Apple Silicon + Intel)
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+
+      - name: Build
+        run: cmake --build build --target OtoMapSend_AU OtoMapSend_VST3 -j 4
+
+      - name: Sign (ad-hoc) and package
+        run: |
+          set -e
+          ART=build/OtoMapSend_artefacts/Release
+          codesign --force --deep --sign - "$ART/AU/Oto-map Send.component"
+          codesign --force --deep --sign - "$ART/VST3/Oto-map Send.vst3"
+          mkdir -p dist
+          (cd "$ART/AU" && ditto -c -k --keepParent "Oto-map Send.component" "$GITHUB_WORKSPACE/dist/Oto-map-Send-AU-mac.zip")
+          (cd "$ART/VST3" && ditto -c -k --keepParent "Oto-map Send.vst3" "$GITHUB_WORKSPACE/dist/Oto-map-Send-VST3-mac.zip")
+          ls -la dist
+
+      - name: Validate with auval
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "build/OtoMapSend_artefacts/Release/AU/Oto-map Send.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          sleep 2
+          auval -v aufx Otms Lgem
+
+      - name: Publish as the "latest" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest dist/*.zip --title "Oto-map Send (latest build)" --notes "Built from ${GITHUB_SHA::7}. Install: see README."
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Oto-map-Send-mac
+          path: dist/*.zip
