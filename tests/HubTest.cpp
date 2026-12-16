@@ -13,18 +13,20 @@ struct FakeTrack : OtoHub::Source
     juce::String getDisplayName() const override { return name; }
     juce::String getGroupId() const override { return "auto"; }
     juce::String analyseToJson() override { return an.analyseToJson(); }
+    juce::String controlsJson() override { return "{\"pan\":" + juce::String (pan.load(), 3) + "}"; }
+    void remoteSet (const juce::String& k, float v) override { if (k == "pan") pan = v; }
     void render (int n)
     {
         juce::HeapBlock<float> l (n), r (n);
         for (int i = 0; i < n; ++i)
         {
-            const float s = 0.4f * (float) std::sin (phase); phase += juce::MathConstants<double>::twoPi * freq / 48000.0;
-            l[i] = s * juce::jlimit (0.0f, 1.0f, 1.0f - pan);
-            r[i] = s * juce::jlimit (0.0f, 1.0f, 1.0f + pan);
+            const float pn = pan.load(); const float s = 0.4f * (float) std::sin (phase); phase += juce::MathConstants<double>::twoPi * freq / 48000.0;
+            l[i] = s * juce::jlimit (0.0f, 1.0f, 1.0f - pn);
+            r[i] = s * juce::jlimit (0.0f, 1.0f, 1.0f + pn);
         }
         an.push (l, r, n);
     }
-    juce::String name; double freq; float pan; double phase = 0; Analyzer an;
+    juce::String name; double freq; std::atomic<float> pan; double phase = 0; Analyzer an;
 };
 
 int main (int argc, char** argv)

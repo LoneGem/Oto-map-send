@@ -54,7 +54,7 @@ public:
         for (int i = 0; i < fftSize; ++i) { const double l = bufL[i], r = bufR[i]; sL += l * l; sR += r * r; sLR += l * r; }
         const double n = fftSize;
         const double rmsL = std::sqrt (sL / n), rmsR = std::sqrt (sR / n);
-        const double pan = (rmsL + rmsR) > 1e-9 ? (rmsR - rmsL) / (rmsR + rmsL) : 0.0;
+        const double pan = panOf (rmsL, rmsR);
         const double den = std::sqrt (sL * sR);
         const double corr = den > 1e-12 ? juce::jlimit (-1.0, 1.0, sLR / den) : 1.0;
         const double db = 10.0 * std::log10 ((sL + sR) / (2 * n) + 1e-12);
@@ -88,7 +88,7 @@ public:
         {
             const double a = std::sqrt (EL[b]), c = std::sqrt (ER[b]), t = a + c;
             if (b) s << ",";
-            s << num (t > 1e-12 ? (c - a) / t : 0.0) << "," << num (10.0 * std::log10 ((EL[b] + ER[b]) / 2.0 + 1e-14), 1);
+            s << num (t > 1e-12 ? panOf (a, c) : 0.0) << "," << num (10.0 * std::log10 ((EL[b] + ER[b]) / 2.0 + 1e-14), 1);
         }
         s << "],\"p\":[";
         const int step = fftSize / numPoints;
@@ -102,6 +102,12 @@ public:
     }
 
 private:
+    /* pan from the L/R amplitude angle: matches a constant-power pan knob exactly (L100 .. C .. R100) */
+    static double panOf (double l, double r)
+    {
+        return (l + r) > 1e-9 ? std::atan2 (r, l) * 4.0 / juce::MathConstants<double>::pi - 1.0 : 0.0;
+    }
+
     static juce::String num (double v, int places = 3)
     {
         if (! std::isfinite (v)) v = 0;

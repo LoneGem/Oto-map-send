@@ -17,39 +17,102 @@ static juce::String makeId()
     return juce::String::toHexString ((juce::int64) r.nextInt64()).substring (0, 10);
 }
 
+juce::AudioProcessorValueTreeState::ParameterLayout OtoMapSendProcessor::createLayout()
+{
+    juce::AudioProcessorValueTreeState::ParameterLayout l;
+    l.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "pan", 1 }, "Pan",
+            juce::NormalisableRange<float> (-1.0f, 1.0f, 0.001f), 0.0f,
+            juce::AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int)
+            {
+                const int a = juce::roundToInt (std::abs (v) * 100.0f);
+                return a == 0 ? juce::String ("C") : (v < 0 ? "L" : "R") + juce::String (a);
+            })));
+    return l;
+}
+
 OtoMapSendProcessor::OtoMapSendProcessor()
     : AudioProcessor (BusesProperties().withInput ("Input", juce::AudioChannelSet::stereo(), true)
                                        .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+      params (*this, nullptr, "PARAMS", createLayout()),
       sourceId (makeId())
 {
+    panParam = params.getRawParameterValue ("pan");
     hub->add (this);
+    startTimerHz (30);
 }
 
 OtoMapSendProcessor::~OtoMapSendProcessor()
 {
+    stopTimer();
     hub->remove (this);
+}
+
+juce::String OtoMapSendProcessor::controlsJson()
+{
+    return "{\"pan\":" + juce::String (panParam->load(), 3) + "}";
+}
+
+void OtoMapSendProcessor::remoteSet (const juce::String& key, float v)
+{
+    if (key == "pan" && std::isfinite (v)) pendingPan.store (juce::jlimit (-1.0f, 1.0f, v));
+}
+
+void OtoMapSendProcessor::timerCallback()
+{
+    /* page changes arrive on the hub thread; hand them to the host from the message thread */
+    const float v = pendingPan.exchange (std::numeric_limits<float>::quiet_NaN());
+    if (std::isnan (v)) return;
+    if (auto* p = params.getParameter ("pan"))
+    {
+        p->beginChangeGesture();
+        p->setValueNotifyingHost (p->convertTo0to1 (v));
+        p->endChangeGesture();
+    }
 }
 
 void OtoMapSendProcessor::prepareToPlay (double sampleRate, int)
 {
     analyzer.prepare (sampleRate);
+    panSmooth.reset (sampleRate, 0.03);
+    panSmooth.setCurrentAndTargetValue (panParam->load());
 }
 
 bool OtoMapSendProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
+    /* stereo out only, so a mono track can be panned too (mono -> stereo) */
     const auto in = layouts.getMainInputChannelSet(), out = layouts.getMainOutputChannelSet();
-    if (in != out) return false;
+    if (out != juce::AudioChannelSet::stereo()) return false;
     return in == juce::AudioChannelSet::mono() || in == juce::AudioChannelSet::stereo();
 }
 
 void OtoMapSendProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
     juce::ScopedNoDenormals noDenormals;
-    const int n = buffer.getNumSamples(), ch = getTotalNumInputChannels();
-    for (int i = ch; i < getTotalNumOutputChannels(); ++i) buffer.clear (i, 0, n);
-    if (ch <= 0 || n <= 0) return;
-    analyzer.push (buffer.getReadPointer (0), ch > 1 ? buffer.getReadPointer (1) : nullptr, n);
-    // audio passes through unchanged
+    const int n = buffer.getNumSamples(), inCh = getTotalNumInputChannels(), outCh = getTotalNumOutputChannels();
+    if (n <= 0 || outCh < 2) return;
+    if (inCh <= 0) { buffer.clear(); return; }
+    auto* L = buffer.getWritePointer (0);
+    auto* R = buffer.getWritePointer (1);
+    panSmooth.setTargetValue (panParam->load());
+    const bool monoIn = inCh == 1;
+    for (int i = 0; i < n; ++i)
+    {
+        const float p = panSmooth.getNextValue();
+        if (monoIn)
+        {
+            /* constant-power pan of a mono source into stereo */
+            const float th = (p + 1.0f) * juce::MathConstants<float>::pi * 0.25f, s = L[i];
+            L[i] = s * std::cos (th);
+            R[i] = s * std::sin (th);
+        }
+        else
+        {
+            /* balance for a stereo source: centre leaves it untouched */
+            L[i] *= p > 0.0f ? 1.0f - p : 1.0f;
+            R[i] *= p < 0.0f ? 1.0f + p : 1.0f;
+        }
+    }
+    analyzer.push (L, R, n);   // measure what is actually heard, after the pan
 }
 
 juce::AudioProcessorEditor* OtoMapSendProcessor::createEditor() { return new OtoMapSendEditor (*this); }
@@ -84,6 +147,7 @@ void OtoMapSendProcessor::getStateInformation (juce::MemoryBlock& dest)
     juce::ValueTree v ("OtoMapSend");
     v.setProperty ("name", getUserName(), nullptr);
     v.setProperty ("group", getGroupId(), nullptr);
+    v.appendChild (params.copyState(), nullptr);
     if (auto xml = v.createXml()) copyXmlToBinary (*xml, dest);
 }
 
@@ -96,6 +160,8 @@ void OtoMapSendProcessor::setStateInformation (const void* data, int size)
         {
             setUserName (v.getProperty ("name").toString());
             setGroupId (v.getProperty ("group").toString());
+            const auto ps = v.getChildWithName (params.state.getType());
+            if (ps.isValid()) params.replaceState (ps);
         }
     }
 }

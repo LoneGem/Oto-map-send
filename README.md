@@ -12,7 +12,7 @@ DAW の各トラックに挿すと、そのトラックの定位・ステレオ�
 ターミナルに貼り付けて実行します。
 
 ```sh
-mkdir -p ~/Library/Audio/Plug-Ins/Components && curl -L -o /tmp/oms.zip https://github.com/LoneGem/Oto-map-Send/releases/latest/download/Oto-map-Send-AU-mac.zip && unzip -o /tmp/oms.zip -d ~/Library/Audio/Plug-Ins/Components/ && killall -9 AudioComponentRegistrar; echo done
+mkdir -p ~/Library/Audio/Plug-Ins/Components && curl -L -o /tmp/oms.zip https://github.com/LoneGem/Oto-map-send/releases/download/latest/Oto-map-Send-AU-mac.zip && unzip -o /tmp/oms.zip -d ~/Library/Audio/Plug-Ins/Components/ && killall -9 AudioComponentRegistrar; echo done
 ```
 
 そのあと DAW を起動し直すと、エフェクトの一覧に「LoneGem → Oto-map Send」が出ます。
@@ -22,6 +22,7 @@ mkdir -p ~/Library/Audio/Plug-Ins/Components && curl -L -o /tmp/oms.zip https://
 1. 見たいトラックごとに Oto-map Send をインサートで挿す（ポストフェーダーの位置がおすすめ）。
 2. プラグインの画面で名前を入れる（例: Kick, Bass, Vocal）。DAW がトラック名を教えてくれる場合は自動で入ります。系統（色）は名前から自動で決まり、手で選ぶこともできます。
 3. ブラウザで Oto-map を開き、「プラグイン受信」を押す。
+4. 音の左右の位置は Oto-map から動かせます（2D の定位マップで点をドラッグ、または各トラックのパンスライダー）。プラグインの Pan が動き、DAW の音そのものが動きます。DAW 側のパンはセンターにしておいてください。モノラルのトラックでもステレオに振れます。
 
 ## 仕組み
 

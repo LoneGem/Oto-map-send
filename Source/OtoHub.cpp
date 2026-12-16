@@ -85,6 +85,23 @@ private:
             writeAll (*s, juce::String ("HTTP/1.1 204 No Content\r\n") + corsHeaders + "Content-Length: 0\r\nConnection: close\r\n\r\n");
             return;
         }
+        if (firstLine.startsWith ("GET /set?"))
+        {
+            /* GET /set?id=<id>&pan=<-1..1>  (control from the Oto-map page) */
+            const auto query = firstLine.fromFirstOccurrenceOf ("?", false, false).upToFirstOccurrenceOf (" ", false, false);
+            juce::String id; juce::StringPairArray kv;
+            for (auto& part : juce::StringArray::fromTokens (query, "&", ""))
+            {
+                const auto k = juce::URL::removeEscapeChars (part.upToFirstOccurrenceOf ("=", false, false));
+                const auto v = juce::URL::removeEscapeChars (part.fromFirstOccurrenceOf ("=", false, false));
+                if (k == "id") id = v; else if (k.isNotEmpty()) kv.set (k, v);
+            }
+            bool ok = id.isNotEmpty();
+            for (auto& k : kv.getAllKeys())
+                ok = hub.applyRemote (id, k, kv[k].getFloatValue()) && ok;
+            writeAll (*s, juce::String (ok ? "HTTP/1.1 204 No Content\r\n" : "HTTP/1.1 404 Not Found\r\n") + corsHeaders + "Content-Length: 0\r\nConnection: close\r\n\r\n");
+            return;
+        }
         if (firstLine.startsWith ("GET /stream"))
         {
             if (writeAll (*s, juce::String ("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\n")
@@ -166,10 +183,19 @@ juce::String OtoHub::buildFrame()
         out << "{\"id\":" << juce::JSON::toString (s->getSourceId())
             << ",\"name\":" << juce::JSON::toString (s->getDisplayName())
             << ",\"group\":" << juce::JSON::toString (s->getGroupId())
+            << ",\"ctl\":" << s->controlsJson()
             << "," << s->analyseToJson() << "}";
     }
     out << "]}";
     return out;
+}
+
+bool OtoHub::applyRemote (const juce::String& sourceId, const juce::String& key, float value)
+{
+    const juce::ScopedLock sl (sourceLock);
+    for (auto* s : sources)
+        if (s->getSourceId() == sourceId) { s->remoteSet (key, value); return true; }
+    return false;
 }
 
 void OtoHub::acceptClient (std::unique_ptr<juce::StreamingSocket> s)

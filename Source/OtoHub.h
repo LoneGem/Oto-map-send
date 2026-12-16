@@ -21,6 +21,8 @@ public:
         virtual juce::String getDisplayName() const = 0;
         virtual juce::String getGroupId() const = 0;
         virtual juce::String analyseToJson() = 0;   // called on the hub thread
+        virtual juce::String controlsJson() { return "{}"; }                 // current control values, e.g. {"pan":0.2}
+        virtual void remoteSet (const juce::String& /*key*/, float /*v*/) {}   // from the page; hub thread
     };
 
     OtoHub();
@@ -34,6 +36,9 @@ public:
 
     /* builds one frame of JSON for all sources (public for tests) */
     juce::String buildFrame();
+
+    /* applies a control change from the page to the source with this id; false if unknown */
+    bool applyRemote (const juce::String& sourceId, const juce::String& key, float value);
 
 private:
     class ServerThread;

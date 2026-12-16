@@ -5,7 +5,7 @@
 
 /*  Passes audio through untouched; only measures it and hands the numbers to
     the shared hub, which serves them to the Oto-map web page.  */
-class OtoMapSendProcessor : public juce::AudioProcessor, public OtoHub::Source
+class OtoMapSendProcessor : public juce::AudioProcessor, public OtoHub::Source, private juce::Timer
 {
 public:
     OtoMapSendProcessor();
@@ -39,6 +39,11 @@ public:
     juce::String getDisplayName() const override;
     juce::String getGroupId() const override;
     juce::String analyseToJson() override { return analyzer.analyseToJson(); }
+    juce::String controlsJson() override;
+    void remoteSet (const juce::String& key, float v) override;
+
+    juce::AudioProcessorValueTreeState params;
+    static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 
     void setUserName (const juce::String&);
     juce::String getUserName() const;
@@ -49,7 +54,12 @@ public:
     static const juce::StringArray groupIds, groupNames;
 
 private:
+    void timerCallback() override;
+
     Analyzer analyzer;
+    std::atomic<float>* panParam = nullptr;
+    std::atomic<float> pendingPan { std::numeric_limits<float>::quiet_NaN() };
+    juce::SmoothedValue<float> panSmooth;
     juce::SharedResourcePointer<OtoHub> hub;
     const juce::String sourceId;
     mutable juce::CriticalSection nameLock;
