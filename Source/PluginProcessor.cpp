@@ -27,6 +27,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout OtoMapSendProcessor::createL
                 const int a = juce::roundToInt (std::abs (v) * 100.0f);
                 return a == 0 ? juce::String ("C") : (v < 0 ? "L" : "R") + juce::String (a);
             })));
+    l.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "gain", 1 }, "Volume",
+            juce::NormalisableRange<float> (-24.0f, 12.0f, 0.1f), 0.0f,
+            juce::AudioParameterFloatAttributes().withLabel ("dB")));
     return l;
 }
 
@@ -37,6 +40,7 @@ OtoMapSendProcessor::OtoMapSendProcessor()
       sourceId (makeId())
 {
     panParam = params.getRawParameterValue ("pan");
+    gainParam = params.getRawParameterValue ("gain");
     hub->add (this);
     startTimerHz (30);
 }
@@ -49,25 +53,32 @@ OtoMapSendProcessor::~OtoMapSendProcessor()
 
 juce::String OtoMapSendProcessor::controlsJson()
 {
-    return "{\"pan\":" + juce::String (panParam->load(), 3) + "}";
+    return "{\"pan\":" + juce::String (panParam->load(), 3) + ",\"gain\":" + juce::String (gainParam->load(), 1) + "}";
 }
 
 void OtoMapSendProcessor::remoteSet (const juce::String& key, float v)
 {
-    if (key == "pan" && std::isfinite (v)) pendingPan.store (juce::jlimit (-1.0f, 1.0f, v));
+    if (! std::isfinite (v)) return;
+    if (key == "pan")  pendingPan.store (juce::jlimit (-1.0f, 1.0f, v));
+    if (key == "gain") pendingGain.store (juce::jlimit (-24.0f, 12.0f, v));
 }
 
 void OtoMapSendProcessor::timerCallback()
 {
     /* page changes arrive on the hub thread; hand them to the host from the message thread */
-    const float v = pendingPan.exchange (std::numeric_limits<float>::quiet_NaN());
-    if (std::isnan (v)) return;
-    if (auto* p = params.getParameter ("pan"))
+    const auto apply = [this] (const char* id, std::atomic<float>& pending)
     {
-        p->beginChangeGesture();
-        p->setValueNotifyingHost (p->convertTo0to1 (v));
-        p->endChangeGesture();
-    }
+        const float v = pending.exchange (std::numeric_limits<float>::quiet_NaN());
+        if (std::isnan (v)) return;
+        if (auto* p = params.getParameter (id))
+        {
+            p->beginChangeGesture();
+            p->setValueNotifyingHost (p->convertTo0to1 (v));
+            p->endChangeGesture();
+        }
+    };
+    apply ("pan", pendingPan);
+    apply ("gain", pendingGain);
 }
 
 void OtoMapSendProcessor::prepareToPlay (double sampleRate, int)
@@ -75,6 +86,8 @@ void OtoMapSendProcessor::prepareToPlay (double sampleRate, int)
     analyzer.prepare (sampleRate);
     panSmooth.reset (sampleRate, 0.03);
     panSmooth.setCurrentAndTargetValue (panParam->load());
+    gainSmooth.reset (sampleRate, 0.03);
+    gainSmooth.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (gainParam->load()));
 }
 
 bool OtoMapSendProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -94,22 +107,23 @@ void OtoMapSendProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     auto* L = buffer.getWritePointer (0);
     auto* R = buffer.getWritePointer (1);
     panSmooth.setTargetValue (panParam->load());
+    gainSmooth.setTargetValue (juce::Decibels::decibelsToGain (gainParam->load()));
     const bool monoIn = inCh == 1;
     for (int i = 0; i < n; ++i)
     {
-        const float p = panSmooth.getNextValue();
+        const float p = panSmooth.getNextValue(), gn = gainSmooth.getNextValue();
         if (monoIn)
         {
             /* constant-power pan of a mono source into stereo */
             const float th = (p + 1.0f) * juce::MathConstants<float>::pi * 0.25f, s = L[i];
-            L[i] = s * std::cos (th);
-            R[i] = s * std::sin (th);
+            L[i] = s * std::cos (th) * gn;
+            R[i] = s * std::sin (th) * gn;
         }
         else
         {
             /* balance for a stereo source: centre leaves it untouched */
-            L[i] *= p > 0.0f ? 1.0f - p : 1.0f;
-            R[i] *= p < 0.0f ? 1.0f + p : 1.0f;
+            L[i] *= (p > 0.0f ? 1.0f - p : 1.0f) * gn;
+            R[i] *= (p < 0.0f ? 1.0f + p : 1.0f) * gn;
         }
     }
     analyzer.push (L, R, n);   // measure what is actually heard, after the pan

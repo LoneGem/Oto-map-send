@@ -58,8 +58,11 @@ private:
 
     Analyzer analyzer;
     std::atomic<float>* panParam = nullptr;
+    std::atomic<float>* gainParam = nullptr;
     std::atomic<float> pendingPan { std::numeric_limits<float>::quiet_NaN() };
+    std::atomic<float> pendingGain { std::numeric_limits<float>::quiet_NaN() };
     juce::SmoothedValue<float> panSmooth;
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> gainSmooth;
     juce::SharedResourcePointer<OtoHub> hub;
     const juce::String sourceId;
     mutable juce::CriticalSection nameLock;

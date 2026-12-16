@@ -16,9 +16,10 @@ private:
     static juce::String jp (const char* utf8) { return juce::String (juce::CharPointer_UTF8 (utf8)); }
 
     OtoMapSendProcessor& proc;
-    juce::Label nameLabel, groupLabel, panLabel, status;
+    juce::Label nameLabel, groupLabel, panLabel, gainLabel, status;
     juce::Slider panSlider { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> panAttach;
+    juce::Slider gainSlider { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> panAttach, gainAttach;
     juce::TextEditor nameBox;
     juce::ComboBox groupBox;
     juce::LookAndFeel_V4 lnf;

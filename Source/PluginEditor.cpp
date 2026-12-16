@@ -13,7 +13,8 @@ OtoMapSendEditor::OtoMapSendEditor (OtoMapSendProcessor& p) : AudioProcessorEdit
     nameLabel.setText (jp ("名前"), juce::dontSendNotification);
     groupLabel.setText (jp ("系統 (色)"), juce::dontSendNotification);
     panLabel.setText (jp ("パン"), juce::dontSendNotification);
-    for (auto* l : { &nameLabel, &groupLabel, &panLabel, &status }) { l->setColour (juce::Label::textColourId, muted); addAndMakeVisible (*l); }
+    gainLabel.setText (jp ("音量"), juce::dontSendNotification);
+    for (auto* l : { &nameLabel, &groupLabel, &panLabel, &gainLabel, &status }) { l->setColour (juce::Label::textColourId, muted); addAndMakeVisible (*l); }
     status.setFont (juce::FontOptions (12.0f));
 
     nameBox.setText (proc.getUserName(), false);
@@ -30,17 +31,21 @@ OtoMapSendEditor::OtoMapSendEditor (OtoMapSendProcessor& p) : AudioProcessorEdit
     groupBox.onChange = [this] { proc.setGroupId (OtoMapSendProcessor::groupIds[groupBox.getSelectedItemIndex()]); };
     addAndMakeVisible (groupBox);
 
-    panSlider.setColour (juce::Slider::trackColourId, accent);
-    panSlider.setColour (juce::Slider::thumbColourId, ink);
-    panSlider.setColour (juce::Slider::backgroundColourId, line);
-    panSlider.setColour (juce::Slider::textBoxTextColourId, ink);
-    panSlider.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
-    panSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 52, 22);
-    panSlider.setDoubleClickReturnValue (true, 0.0);
-    addAndMakeVisible (panSlider);
-    panAttach = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.params, "pan", panSlider);
+    for (auto* sl : { &panSlider, &gainSlider })
+    {
+        sl->setColour (juce::Slider::trackColourId, accent);
+        sl->setColour (juce::Slider::thumbColourId, ink);
+        sl->setColour (juce::Slider::backgroundColourId, line);
+        sl->setColour (juce::Slider::textBoxTextColourId, ink);
+        sl->setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
+        sl->setTextBoxStyle (juce::Slider::TextBoxRight, false, 64, 22);
+        sl->setDoubleClickReturnValue (true, 0.0);
+        addAndMakeVisible (*sl);
+    }
+    panAttach  = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.params, "pan", panSlider);
+    gainAttach = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.params, "gain", gainSlider);
 
-    setSize (340, 232);
+    setSize (340, 268);
     startTimerHz (4);
     timerCallback();
 }
@@ -56,7 +61,7 @@ void OtoMapSendEditor::paint (juce::Graphics& g)
     g.drawText ("OTO-MAP SEND", r.removeFromTop (24), juce::Justification::centredLeft);
     g.setColour (muted);
     g.setFont (juce::FontOptions (11.0f));
-    g.drawText ("v0.2  //  127.0.0.1:" + juce::String (OtoHub::port), getLocalBounds().reduced (14).removeFromTop (24), juce::Justification::centredRight);
+    g.drawText ("v0.3  //  127.0.0.1:" + juce::String (OtoHub::port), getLocalBounds().reduced (14).removeFromTop (24), juce::Justification::centredRight);
     g.setColour (line);
     g.drawHorizontalLine (44, 14.0f, (float) getWidth() - 14.0f);
 }
@@ -69,6 +74,7 @@ void OtoMapSendEditor::resized()
     auto a = row(); nameLabel.setBounds (a.removeFromLeft (80)); nameBox.setBounds (a);
     auto b = row(); groupLabel.setBounds (b.removeFromLeft (80)); groupBox.setBounds (b);
     auto c = row(); panLabel.setBounds (c.removeFromLeft (80)); panSlider.setBounds (c);
+    auto d = row(); gainLabel.setBounds (d.removeFromLeft (80)); gainSlider.setBounds (d);
     status.setBounds (r);
 }
 
