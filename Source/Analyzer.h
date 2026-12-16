@@ -65,10 +65,10 @@ public:
         juce::zeromem (fftR.get() + fftSize, sizeof (float) * fftSize);
         window.multiplyWithWindowingTable (fftL.get(), (size_t) fftSize);
         window.multiplyWithWindowingTable (fftR.get(), (size_t) fftSize);
-        fft.performFrequencyOnlyForwardTransform (fftL.get(), true);
-        fft.performFrequencyOnlyForwardTransform (fftR.get(), true);
+        fft.performRealOnlyForwardTransform (fftL.get(), true);   // interleaved re, im per bin
+        fft.performRealOnlyForwardTransform (fftR.get(), true);
 
-        double EL[numBands] = {}, ER[numBands] = {};
+        double EL[numBands] = {}, ER[numBands] = {}, X[numBands] = {};
         const double sr = sampleRate.load(), norm = 1.0 / (n * n);
         for (int k = 1; k < fftSize / 2; ++k)
         {
@@ -76,8 +76,10 @@ public:
             if (f < fMin || f >= fMax) continue;
             const int b = (int) std::floor (std::log (f / fMin) / std::log (fMax / fMin) * numBands);
             if (b < 0 || b >= numBands) continue;
-            EL[b] += (double) fftL[k] * fftL[k] * norm;
-            ER[b] += (double) fftR[k] * fftR[k] * norm;
+            const double lr = fftL[2 * k], li = fftL[2 * k + 1], rr = fftR[2 * k], ri = fftR[2 * k + 1];
+            EL[b] += (lr * lr + li * li) * norm;
+            ER[b] += (rr * rr + ri * ri) * norm;
+            X[b]  += (lr * rr + li * ri) * norm;   // real part of L x conj(R): in-phase energy shared by both sides
         }
 
         juce::String s;
@@ -89,6 +91,14 @@ public:
             const double a = std::sqrt (EL[b]), c = std::sqrt (ER[b]), t = a + c;
             if (b) s << ",";
             s << num (t > 1e-12 ? panOf (a, c) : 0.0) << "," << num (10.0 * std::log10 ((EL[b] + ER[b]) / 2.0 + 1e-14), 1);
+        }
+        /* per-band correlation: +1 mono, 0 wide/unrelated, below 0 out of phase */
+        s << "],\"c\":[";
+        for (int b = 0; b < numBands; ++b)
+        {
+            const double d = std::sqrt (EL[b] * ER[b]);
+            if (b) s << ",";
+            s << num (d > 1e-14 ? juce::jlimit (-1.0, 1.0, X[b] / d) : 1.0, 2);
         }
         s << "],\"p\":[";
         const int step = fftSize / numPoints;

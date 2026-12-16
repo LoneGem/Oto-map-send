@@ -61,7 +61,7 @@ void OtoMapSendEditor::paint (juce::Graphics& g)
     g.drawText ("OTO-MAP SEND", r.removeFromTop (24), juce::Justification::centredLeft);
     g.setColour (muted);
     g.setFont (juce::FontOptions (11.0f));
-    g.drawText ("v0.3  //  127.0.0.1:" + juce::String (OtoHub::port), getLocalBounds().reduced (14).removeFromTop (24), juce::Justification::centredRight);
+    g.drawText ("v0.4  //  127.0.0.1:" + juce::String (OtoHub::port), getLocalBounds().reduced (14).removeFromTop (24), juce::Justification::centredRight);
     g.setColour (line);
     g.drawHorizontalLine (44, 14.0f, (float) getWidth() - 14.0f);
 }
