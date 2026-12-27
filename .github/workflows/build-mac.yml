@@ -10,7 +10,13 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15-intel
+    # Two Mac machine types are tried at the same time; whichever gets a machine first is enough.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-latest]
+    runs-on: ${{ matrix.os }}
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
 
@@ -42,14 +48,28 @@ jobs:
           sleep 2
           auval -v aufx Otms Lgem
 
-      - name: Publish as the "latest" release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release delete latest --yes --cleanup-tag || true
-          gh release create latest dist/*.zip --title "Oto-map Send (latest build)" --notes "Built from ${GITHUB_SHA::7}. Install: see README."
-
       - uses: actions/upload-artifact@v4
         with:
-          name: Oto-map-Send-mac
+          name: Oto-map-Send-${{ matrix.os }}
           path: dist/*.zip
+
+  publish:
+    needs: build
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: got
+      - name: Publish the first finished build as the "latest" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -e
+          ls -R got || true
+          pick=$(ls -d got/Oto-map-Send-* 2>/dev/null | head -n 1)
+          if [ -z "$pick" ]; then echo "No Mac build finished (runners busy). Re-run this workflow later."; exit 1; fi
+          echo "Using $pick"
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest "$pick"/*.zip --target "$GITHUB_SHA" --title "Oto-map Send (latest build)" --notes "Built from ${GITHUB_SHA::7}. Install: see README."
