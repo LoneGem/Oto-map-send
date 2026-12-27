@@ -38,7 +38,7 @@ int main (int argc, char** argv)
     OtoHub hub;
     FakeTrack kick ("Kick", 60, -0.8f), bass ("Bass", 110, 0.0f), vox ("Lead Vocal", 900, 0.7f), pad ("Pad", 2500, 0.0f, 1), gtr ("Guitar (phase)", 400, 0.0f, 2);
     hub.add (&kick); hub.add (&bass); hub.add (&vox); hub.add (&pad); hub.add (&gtr);
-    std::printf ("frame sample: %s\n", hub.buildFrame().substring (0, 300).toRawUTF8());
+    std::printf ("code: %s\n", hub.getPairingCode().toRawUTF8()); std::fflush (stdout);
     const auto end = juce::Time::getMillisecondCounter() + (juce::uint32) seconds * 1000;
     while (juce::Time::getMillisecondCounter() < end)
     {

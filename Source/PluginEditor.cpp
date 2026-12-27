@@ -14,7 +14,8 @@ OtoMapSendEditor::OtoMapSendEditor (OtoMapSendProcessor& p) : AudioProcessorEdit
     groupLabel.setText (jp ("系統 (色)"), juce::dontSendNotification);
     panLabel.setText (jp ("パン"), juce::dontSendNotification);
     gainLabel.setText (jp ("音量"), juce::dontSendNotification);
-    for (auto* l : { &nameLabel, &groupLabel, &panLabel, &gainLabel, &status }) { l->setColour (juce::Label::textColourId, muted); addAndMakeVisible (*l); }
+    codeLabel.setText (jp ("接続コード"), juce::dontSendNotification);
+    for (auto* l : { &nameLabel, &groupLabel, &panLabel, &gainLabel, &status, &codeLabel }) { l->setColour (juce::Label::textColourId, muted); addAndMakeVisible (*l); }
     status.setFont (juce::FontOptions (12.0f));
 
     nameBox.setText (proc.getUserName(), false);
@@ -45,7 +46,17 @@ OtoMapSendEditor::OtoMapSendEditor (OtoMapSendProcessor& p) : AudioProcessorEdit
     panAttach  = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.params, "pan", panSlider);
     gainAttach = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.params, "gain", gainSlider);
 
-    setSize (340, 268);
+    codeValue.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 20.0f, juce::Font::bold));
+    codeValue.setColour (juce::Label::textColourId, accent);
+    codeValue.setText (proc.getHub().getPairingCode(), juce::dontSendNotification);
+    codeValue.setTooltip (jp ("Oto-map のページで「プラグイン受信」を押したら、このコードを入れてください"));
+    addAndMakeVisible (codeValue);
+    newCode.setButtonText (jp ("新しいコード"));
+    newCode.setTooltip (jp ("コードを作り直します。今つながっているページは切断され、新しいコードの入力が必要になります"));
+    newCode.onClick = [this] { proc.getHub().newPairingCode(); codeValue.setText (proc.getHub().getPairingCode(), juce::dontSendNotification); };
+    addAndMakeVisible (newCode);
+
+    setSize (340, 308);
     startTimerHz (4);
     timerCallback();
 }
@@ -61,7 +72,7 @@ void OtoMapSendEditor::paint (juce::Graphics& g)
     g.drawText ("OTO-MAP SEND", r.removeFromTop (24), juce::Justification::centredLeft);
     g.setColour (muted);
     g.setFont (juce::FontOptions (11.0f));
-    g.drawText ("v0.4  //  127.0.0.1:" + juce::String (OtoHub::port), getLocalBounds().reduced (14).removeFromTop (24), juce::Justification::centredRight);
+    g.drawText ("v0.5  //  127.0.0.1:" + juce::String (OtoHub::port), getLocalBounds().reduced (14).removeFromTop (24), juce::Justification::centredRight);
     g.setColour (line);
     g.drawHorizontalLine (44, 14.0f, (float) getWidth() - 14.0f);
 }
@@ -75,6 +86,7 @@ void OtoMapSendEditor::resized()
     auto b = row(); groupLabel.setBounds (b.removeFromLeft (80)); groupBox.setBounds (b);
     auto c = row(); panLabel.setBounds (c.removeFromLeft (80)); panSlider.setBounds (c);
     auto d = row(); gainLabel.setBounds (d.removeFromLeft (80)); gainSlider.setBounds (d);
+    auto e = row(); codeLabel.setBounds (e.removeFromLeft (80)); newCode.setBounds (e.removeFromRight (100)); codeValue.setBounds (e);
     status.setBounds (r);
 }
 
@@ -82,8 +94,10 @@ void OtoMapSendEditor::timerCallback()
 {
     auto& hub = proc.getHub();
     juce::String s;
+    codeValue.setText (hub.getPairingCode(), juce::dontSendNotification);   // another instance may have made a new one
     if (! hub.isServing())      s = jp ("待機中: ポートを開けていません");
-    else if (hub.getNumClients() == 0) s = jp ("送信準備OK / Oto-map のページで「プラグイン受信」を押してください");
+    else if (hub.isLockedOut()) s = jp ("コードの間違いが続いたので、しばらく接続を止めています");
+    else if (hub.getNumClients() == 0) s = jp ("送信準備OK / Oto-map のページで「プラグイン受信」を押して、接続コードを入れてください");
     else                         s = jp ("Oto-map に送信中 ●  ページ ") + juce::String (hub.getNumClients());
     status.setText (s, juce::dontSendNotification);
     status.setColour (juce::Label::textColourId, hub.getNumClients() > 0 ? accent : muted);

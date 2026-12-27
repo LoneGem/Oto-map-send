@@ -32,6 +32,12 @@ public:
     void remove (Source* s);
 
     bool isServing() const noexcept     { return serving.load(); }
+
+    /* pairing: the page must send this code; it is kept on disk so a page stays paired across sessions */
+    juce::String getPairingCode() const;
+    void newPairingCode();
+    bool checkCode (const juce::String& given);
+    bool isLockedOut() const;
     int  getNumClients() const noexcept { return numClients.load(); }
 
     /* builds one frame of JSON for all sources (public for tests) */
@@ -47,7 +53,10 @@ private:
     void acceptClient (std::unique_ptr<juce::StreamingSocket> s);
     void broadcast (const juce::String& frame);
 
-    juce::CriticalSection sourceLock, clientLock;
+    juce::CriticalSection sourceLock, clientLock, codeLock;
+    juce::String pairingCode;
+    int failures = 0;
+    juce::uint32 lockUntil = 0;
     juce::Array<Source*> sources;
     std::vector<std::unique_ptr<juce::StreamingSocket>> clients;
     std::atomic<bool> serving { false };
