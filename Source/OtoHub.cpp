@@ -129,6 +129,9 @@ private:
 
         /* 2. only the Oto-map page may ask (other web sites are refused before anything else happens) */
         if (! originAllowed (origin)) { reply ("403 Forbidden", {}, "origin not allowed\n"); return; }
+        /* a browser request with no Origin is an <img>/<script>/link load from some page: refuse it outright,
+           so other web sites cannot even use up the wrong-code attempts and lock the real page out */
+        if (origin.isEmpty() && header (req, "Sec-Fetch-Mode").isNotEmpty()) { reply ("403 Forbidden", {}, "origin required\n"); return; }
         const auto cors = corsFor (origin);
 
         if (firstLine.startsWith ("OPTIONS")) { reply ("204 No Content", cors); return; }
