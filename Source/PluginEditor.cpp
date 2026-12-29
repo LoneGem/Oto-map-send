@@ -55,8 +55,17 @@ OtoMapSendEditor::OtoMapSendEditor (OtoMapSendProcessor& p) : AudioProcessorEdit
     newCode.setTooltip (jp ("コードを作り直します。今つながっているページは切断され、新しいコードの入力が必要になります"));
     newCode.onClick = [this] { proc.getHub().newPairingCode(); codeValue.setText (proc.getHub().getPairingCode(), juce::dontSendNotification); };
     addAndMakeVisible (newCode);
+    copyCode.setButtonText (jp ("コピー"));
+    copyCode.setTooltip (jp ("接続コードをコピーします。Oto-map のページの入力欄に貼り付けてください"));
+    copyCode.onClick = [this]
+    {
+        juce::SystemClipboard::copyTextToClipboard (proc.getHub().getPairingCode());
+        copyCode.setButtonText (jp ("コピー済み"));
+        copiedTicks = 6;   // about 1.5 s at 4 Hz
+    };
+    addAndMakeVisible (copyCode);
 
-    setSize (340, 308);
+    setSize (390, 308);
     startTimerHz (4);
     timerCallback();
 }
@@ -86,7 +95,7 @@ void OtoMapSendEditor::resized()
     auto b = row(); groupLabel.setBounds (b.removeFromLeft (80)); groupBox.setBounds (b);
     auto c = row(); panLabel.setBounds (c.removeFromLeft (80)); panSlider.setBounds (c);
     auto d = row(); gainLabel.setBounds (d.removeFromLeft (80)); gainSlider.setBounds (d);
-    auto e = row(); codeLabel.setBounds (e.removeFromLeft (80)); newCode.setBounds (e.removeFromRight (100)); codeValue.setBounds (e);
+    auto e = row(); codeLabel.setBounds (e.removeFromLeft (80)); newCode.setBounds (e.removeFromRight (96)); e.removeFromRight (6); copyCode.setBounds (e.removeFromRight (76)); codeValue.setBounds (e);
     status.setBounds (r);
 }
 
@@ -94,6 +103,7 @@ void OtoMapSendEditor::timerCallback()
 {
     auto& hub = proc.getHub();
     juce::String s;
+    if (copiedTicks > 0 && --copiedTicks == 0) copyCode.setButtonText (jp ("コピー"));
     codeValue.setText (hub.getPairingCode(), juce::dontSendNotification);   // another instance may have made a new one
     if (! hub.isServing())      s = jp ("待機中: ポートを開けていません");
     else if (hub.isLockedOut()) s = jp ("コードの間違いが続いたので、しばらく接続を止めています");

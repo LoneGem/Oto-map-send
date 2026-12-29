@@ -17,7 +17,8 @@ private:
 
     OtoMapSendProcessor& proc;
     juce::Label nameLabel, groupLabel, panLabel, gainLabel, status, codeLabel, codeValue;
-    juce::TextButton newCode;
+    juce::TextButton newCode, copyCode;
+    int copiedTicks = 0;   // timer ticks left to show "copied"
     juce::Slider panSlider { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };
     juce::Slider gainSlider { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> panAttach, gainAttach;
