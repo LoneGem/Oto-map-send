@@ -16,7 +16,7 @@ option (OTO_BUILD_TEST   "Build the console hub test" OFF)
 
 if (OTO_BUILD_PLUGIN)
     juce_add_plugin (OtoMapSend
-        COMPANY_NAME "LoneGem"
+        COMPANY_NAME "LoneGem Sound Dock"
         BUNDLE_ID com.lonegem.otomapsend
         PLUGIN_MANUFACTURER_CODE Lgem
         PLUGIN_CODE Otms
