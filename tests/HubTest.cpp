@@ -45,17 +45,20 @@ struct ChordTrack : OtoHub::Source
     void remoteSet (const juce::String&, float) override {}
     void render (int n)
     {
-        static const int prog[][5] = { { 42, 54, 57, 61, 64 }, { 47, 59, 63, 66, 69 }, { 44, 56, 59, 63, 66 }, { 40, 52, 56, 59, 63 },
-                                       { 49, 61, 65, 68, 71 }, { 42, 54, 57, 61, 64 }, { 47, 59, 63, 66, 69 }, { 43, 55, 59, 62, 67 }, { 40, 52, 56, 59, 63 } };
-        static const char* names[] = { "F#m7", "B7", "G#m7", "Emaj7", "C#7", "F#m7", "B7", "G", "Emaj7" };
-        constexpr int numChords = 9, chordSamples = 48000 * 3 / 2;
+        /* E major with tensions: ii9, V13, Imaj9, Isus4, I, V7(b9)/ii, ii7, V7sus4, Imaj7, IV6/9 (-1 ends a chord) */
+        static const int prog[][7] = { { 42, 54, 57, 61, 64, 68, -1 }, { 47, 57, 63, 66, 68, 73, -1 }, { 40, 56, 59, 63, 66, -1, -1 },
+                                       { 40, 52, 57, 59, 64, -1, -1 }, { 40, 52, 56, 59, 64, -1, -1 }, { 49, 61, 65, 68, 71, 74, -1 },
+                                       { 42, 54, 57, 61, 64, -1, -1 }, { 47, 59, 64, 66, 69, -1, -1 }, { 40, 52, 56, 59, 63, -1, -1 },
+                                       { 45, 57, 61, 64, 66, 71, -1 } };
+        static const char* names[] = { "F#m9", "B13", "Emaj9", "Esus4", "E", "C#7(b9)", "F#m7", "B7sus4", "Emaj7", "A6/9" };
+        constexpr int numChords = 10, chordSamples = 48000 * 3 / 2;
         juce::HeapBlock<float> l (n), r (n);
         for (int i = 0; i < n; ++i, ++pos)
         {
             const int c = (int) (pos / chordSamples) % numChords;
             if (c != lastChord) { lastChord = c; std::printf ("chord %s\n", names[c]); std::fflush (stdout); }
             double v = 0;
-            for (int j = 0; j < 5; ++j)
+            for (int j = 0; j < 7 && prog[c][j] >= 0; ++j)
             {
                 const double f = 440.0 * std::pow (2.0, (prog[c][j] - 69) / 12.0);
                 ph[j] += juce::MathConstants<double>::twoPi * f / 48000.0;
@@ -65,7 +68,7 @@ struct ChordTrack : OtoHub::Source
         }
         an.push (l, r, n);
     }
-    long long pos = 0; double ph[5] = {}; int lastChord = -1; Analyzer an;
+    long long pos = 0; double ph[7] = {}; int lastChord = -1; Analyzer an;
 };
 
 int main (int argc, char** argv)
