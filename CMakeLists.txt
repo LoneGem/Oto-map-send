@@ -1,5 +1,5 @@
 cmake_minimum_required (VERSION 3.22)
-project (OtoMapSend VERSION 0.6.0)
+project (OtoMapSend VERSION 0.7.0)
 
 set (CMAKE_CXX_STANDARD 17)
 set (CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -53,6 +53,11 @@ if (OTO_BUILD_TEST)
     target_compile_definitions (HubTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
     target_link_libraries (HubTest PRIVATE juce::juce_core juce::juce_events juce::juce_dsp
                                    PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+    juce_add_console_app (NoteTest PRODUCT_NAME "NoteTest")
+    target_sources (NoteTest PRIVATE tests/NoteTest.cpp)
+    target_compile_definitions (NoteTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+    target_link_libraries (NoteTest PRIVATE juce::juce_core juce::juce_dsp
+                                   PUBLIC juce::juce_recommended_config_flags)
 endif()
 
 if (OTO_BUILD_TEST AND OTO_BUILD_PLUGIN)

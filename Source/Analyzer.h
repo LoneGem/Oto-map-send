@@ -3,6 +3,7 @@
 #include <juce_dsp/juce_dsp.h>
 #include <atomic>
 #include <cmath>
+#include <vector>
 
 /*  Keeps the most recent samples of one track and turns them into the same
     numbers the Oto-map page shows: pan, width, phase correlation, level,
@@ -11,12 +12,17 @@
 class Analyzer
 {
 public:
-    static constexpr int fftOrder = 12, fftSize = 1 << fftOrder, ringSize = fftSize * 2;
+    static constexpr int fftOrder = 12, fftSize = 1 << fftOrder;
+    /* notes need a long window: low notes are only a few Hz apart (A2 110 Hz, A#2 116.5 Hz).
+       32768 samples at 44.1 kHz is 0.74 s and 1.35 Hz per bin; it is worked out every third frame. */
+    static constexpr int noteOrder = 15, noteSize = 1 << noteOrder, ringSize = noteSize * 2;
     static constexpr int numBands = 24, numPoints = 256;
     static constexpr double fMin = 40.0, fMax = 16000.0;
 
-    Analyzer() : fft (fftOrder), window ((size_t) fftSize, juce::dsp::WindowingFunction<float>::blackman, false)
+    Analyzer() : fft (fftOrder), noteFft (noteOrder), window ((size_t) fftSize, juce::dsp::WindowingFunction<float>::blackman, false),
+                 noteWindow ((size_t) noteSize, juce::dsp::WindowingFunction<float>::hann, false)
     {
+        noteBuf.calloc (noteSize * 2);
         ringL.calloc (ringSize); ringR.calloc (ringSize);
         bufL.calloc (fftSize); bufR.calloc (fftSize);
         fftL.calloc (fftSize * 2); fftR.calloc (fftSize * 2);
@@ -84,7 +90,7 @@ public:
 
         /* 12-note chroma (C, C#, ... B) for key and chord detection on the page.
            Only spectral peaks count, at their interpolated frequency, so a note's energy is not smeared over its neighbours. */
-        double chroma[12] = {};
+        double chroma[12] = {};   /* this short-window chroma now only sets the loudness "kl"; the notes come from noteChroma() */
         {
             auto pw = [&] (int k) { const double a = fftL[2 * k], b = fftL[2 * k + 1], c = fftR[2 * k], d = fftR[2 * k + 1]; return a * a + b * b + c * c + d * d; };
             const int k0 = juce::jmax (2, (int) std::floor (90.0 * n / sr)), k1 = juce::jmin (fftSize / 2 - 2, (int) std::ceil (5000.0 * n / sr));
@@ -101,6 +107,8 @@ public:
         }
         double cmax = 0.0;
         for (double v : chroma) cmax = juce::jmax (cmax, v);
+
+        if ((noteTick++ % 3) == 0 || stale) noteChroma (w, stale);
 
         juce::String s;
         s.preallocateBytes (8192);
@@ -121,7 +129,7 @@ public:
             s << num (d > 1e-14 ? juce::jlimit (-1.0, 1.0, X[b] / d) : 1.0, 2);
         }
         s << "],\"k\":[";
-        for (int i = 0; i < 12; ++i) { if (i) s << ","; s << num (cmax > 1e-12 ? chroma[i] / cmax : 0.0, 2); }
+        for (int i = 0; i < 12; ++i) { if (i) s << ","; s << num (notes[i], 2); }
         /* how strong the strongest note is (dB, full scale): the page weighs tracks by it and ignores leakage */
         s << "],\"kl\":" << num (20.0 * std::log10 (cmax / n + 1e-12), 1) << ",\"p\":[";
         const int step = fftSize / numPoints;
@@ -135,6 +143,56 @@ public:
     }
 
 private:
+    /* 12-note chroma (C, C#, ... B) for key and chord detection on the page, from 50 Hz up.
+       Only spectral peaks count, at their interpolated frequency. A peak that sits on the 3rd, 5th, 6th or 7th
+       harmonic of a lower peak, and is no louder than such an overtone would be, is mostly that note's overtone, not a note of its own
+       (the 3rd harmonic of D is an A), so it counts for little. Octave harmonics keep their note and are left alone. */
+    void noteChroma (int w, bool stale)
+    {
+        for (int i = 0; i < noteSize; ++i)
+        {
+            const int idx = (w - noteSize + i + ringSize) & (ringSize - 1);
+            noteBuf[i] = stale ? 0.0f : 0.5f * (ringL[idx] + ringR[idx]);
+        }
+        juce::zeromem (noteBuf.get() + noteSize, sizeof (float) * noteSize);
+        noteWindow.multiplyWithWindowingTable (noteBuf.get(), (size_t) noteSize);
+        noteFft.performRealOnlyForwardTransform (noteBuf.get(), true);
+        const double sr = sampleRate.load(), n = noteSize;
+        auto pw = [&] (int k) { const double a = noteBuf[2 * k], b = noteBuf[2 * k + 1]; return a * a + b * b; };
+        const int k0 = juce::jmax (3, (int) std::floor (50.0 * n / sr)), k1 = juce::jmin (noteSize / 2 - 3, (int) std::ceil (5000.0 * n / sr));
+        struct Peak { double f, a; };
+        std::vector<Peak> peaks; peaks.reserve (256);
+        double pmax = 0;
+        for (int k = k0; k <= k1; ++k) pmax = juce::jmax (pmax, pw (k));
+        for (int k = k0; k <= k1; ++k)
+        {
+            const double p1 = pw (k);
+            if (p1 < pmax * 1e-5) continue;   /* 50 dB below the loudest: noise and window leakage */
+            if (! (p1 > pw (k - 1) && p1 >= pw (k + 1) && p1 > pw (k - 2) && p1 >= pw (k + 2))) continue;
+            const double a = std::log (pw (k - 1) + 1e-30), b = std::log (p1 + 1e-30), c = std::log (pw (k + 1) + 1e-30);
+            const double den = a - 2.0 * b + c, off = std::abs (den) > 1e-12 ? juce::jlimit (-0.5, 0.5, 0.5 * (a - c) / den) : 0.0;
+            peaks.push_back ({ (k + off) * sr / n, std::sqrt (p1) });
+        }
+        double ch[12] = {};
+        for (const auto& p : peaks)
+        {
+            double wgt = 1.0;
+            for (const auto& q : peaks)
+            {
+                if (q.f >= p.f * 0.99) continue;
+                /* an overtone h is about 1/h as loud as its note (a sawtooth's are exactly that); a real note
+                   on the same pitch, such as the fifth an octave above the root, is louder than that and stays */
+                for (int h : { 3, 5, 6, 7 })
+                    if (std::abs (p.f / q.f - h) < h * 0.012 && p.a < q.a * 1.2 / h) { wgt = 0.25; break; }
+                if (wgt < 1.0) break;
+            }
+            const int midi = (int) std::lround (69.0 + 12.0 * std::log2 (p.f / 440.0));
+            ch[((midi % 12) + 12) % 12] += p.a * wgt;
+        }
+        double m = 0; for (double v : ch) m = juce::jmax (m, v);
+        for (int i = 0; i < 12; ++i) notes[i] = m > 1e-12 ? ch[i] / m : 0.0;
+    }
+
     /* pan from the L/R amplitude angle: matches a constant-power pan knob exactly (L100 .. C .. R100) */
     static double panOf (double l, double r)
     {
@@ -147,9 +205,11 @@ private:
         return juce::String (v, places, false);
     }
 
-    juce::dsp::FFT fft;
-    juce::dsp::WindowingFunction<float> window;
-    juce::HeapBlock<float> ringL, ringR, bufL, bufR, fftL, fftR;
+    juce::dsp::FFT fft, noteFft;
+    juce::dsp::WindowingFunction<float> window, noteWindow;
+    juce::HeapBlock<float> ringL, ringR, bufL, bufR, fftL, fftR, noteBuf;
+    double notes[12] = {};
+    int noteTick = 0;
     std::atomic<int> writePos { 0 };
     std::atomic<juce::uint32> lastPushMs { 0 };
     std::atomic<double> sampleRate { 44100.0 };
