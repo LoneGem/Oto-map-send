@@ -82,6 +82,26 @@ public:
             X[b]  += (lr * rr + li * ri) * norm;   // real part of L x conj(R): in-phase energy shared by both sides
         }
 
+        /* 12-note chroma (C, C#, ... B) for key and chord detection on the page.
+           Only spectral peaks count, at their interpolated frequency, so a note's energy is not smeared over its neighbours. */
+        double chroma[12] = {};
+        {
+            auto pw = [&] (int k) { const double a = fftL[2 * k], b = fftL[2 * k + 1], c = fftR[2 * k], d = fftR[2 * k + 1]; return a * a + b * b + c * c + d * d; };
+            const int k0 = juce::jmax (2, (int) std::floor (90.0 * n / sr)), k1 = juce::jmin (fftSize / 2 - 2, (int) std::ceil (5000.0 * n / sr));
+            for (int k = k0; k <= k1; ++k)
+            {
+                const double p0 = pw (k - 1), p1 = pw (k), p2 = pw (k + 1);
+                if (! (p1 > p0 && p1 >= p2) || p1 <= 0.0) continue;
+                const double a = std::log (p0 + 1e-30), b = std::log (p1 + 1e-30), c = std::log (p2 + 1e-30);
+                const double den = a - 2.0 * b + c, off = std::abs (den) > 1e-12 ? juce::jlimit (-0.5, 0.5, 0.5 * (a - c) / den) : 0.0;
+                const double f = (k + off) * sr / n;
+                const int midi = (int) std::lround (69.0 + 12.0 * std::log2 (f / 440.0));
+                chroma[((midi % 12) + 12) % 12] += std::sqrt (p1);
+            }
+        }
+        double cmax = 0.0;
+        for (double v : chroma) cmax = juce::jmax (cmax, v);
+
         juce::String s;
         s.preallocateBytes (8192);
         s << "\"pan\":" << num (pan) << ",\"corr\":" << num (corr) << ",\"width\":" << num ((1.0 - corr) / 2.0)
@@ -100,7 +120,10 @@ public:
             if (b) s << ",";
             s << num (d > 1e-14 ? juce::jlimit (-1.0, 1.0, X[b] / d) : 1.0, 2);
         }
-        s << "],\"p\":[";
+        s << "],\"k\":[";
+        for (int i = 0; i < 12; ++i) { if (i) s << ","; s << num (cmax > 1e-12 ? chroma[i] / cmax : 0.0, 2); }
+        /* how strong the strongest note is (dB, full scale): the page weighs tracks by it and ignores leakage */
+        s << "],\"kl\":" << num (20.0 * std::log10 (cmax / n + 1e-12), 1) << ",\"p\":[";
         const int step = fftSize / numPoints;
         for (int i = 0; i < numPoints; ++i)
         {
