@@ -12,12 +12,13 @@
 class Analyzer
 {
 public:
-    static constexpr int fftOrder = 12, fftSize = 1 << fftOrder;
+    /* 8192 samples (5.4 Hz per bin at 44.1 kHz) so the lowest bands, 20-27 Hz, get a bin of their own */
+    static constexpr int fftOrder = 13, fftSize = 1 << fftOrder;
     /* notes need a long window: low notes are only a few Hz apart (A2 110 Hz, A#2 116.5 Hz).
        32768 samples at 44.1 kHz is 0.74 s and 1.35 Hz per bin; it is worked out every third frame. */
     static constexpr int noteOrder = 15, noteSize = 1 << noteOrder, ringSize = noteSize * 2;
     static constexpr int numBands = 24, numPoints = 256;
-    static constexpr double fMin = 40.0, fMax = 16000.0;
+    static constexpr double fMin = 20.0, fMax = 20000.0;   /* the whole audible range, as on a CD */
 
     Analyzer() : fft (fftOrder), noteFft (noteOrder), window ((size_t) fftSize, juce::dsp::WindowingFunction<float>::blackman, false),
                  noteWindow ((size_t) noteSize, juce::dsp::WindowingFunction<float>::hann, false)
@@ -128,7 +129,7 @@ public:
             if (b) s << ",";
             s << num (d > 1e-14 ? juce::jlimit (-1.0, 1.0, X[b] / d) : 1.0, 2);
         }
-        s << "],\"k\":[";
+        s << "],\"fr\":[" << num (fMin, 0) << "," << num (fMax, 0) << "],\"k\":[";
         for (int i = 0; i < 12; ++i) { if (i) s << ","; s << num (notes[i], 2); }
         /* how strong the strongest note is (dB, full scale): the page weighs tracks by it and ignores leakage */
         s << "],\"kl\":" << num (20.0 * std::log10 (cmax / n + 1e-12), 1) << ",\"p\":[";
