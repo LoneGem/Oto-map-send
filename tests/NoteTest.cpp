@@ -13,6 +13,9 @@ int main()
         { "G#sus4  (D# A A# C#)",     { 51, 57, 58, 61 } },
         { "Emaj7   (D# F# A A#)",     { 51, 54, 57, 58 } },
         { "bass F#1 alone",           { 30 } },
+        { "bass B1 alone",            { 35 } },
+        { "bass G#1 alone",           { 32 } },
+        { "bass E1 alone",            { 28 } },
     };
     const double sr = 44100.0;
     for (auto& c : chords)

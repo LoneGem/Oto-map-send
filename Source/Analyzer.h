@@ -143,7 +143,7 @@ public:
     }
 
 private:
-    /* 12-note chroma (C, C#, ... B) for key and chord detection on the page, from 50 Hz up.
+    /* 12-note chroma (C, C#, ... B) for key and chord detection on the page, from 25 Hz up (a bass note's own pitch, E1 is 41 Hz).
        Only spectral peaks count, at their interpolated frequency. A peak that sits on the 3rd, 5th, 6th or 7th
        harmonic of a lower peak, and is no louder than such an overtone would be, is mostly that note's overtone, not a note of its own
        (the 3rd harmonic of D is an A), so it counts for little. Octave harmonics keep their note and are left alone. */
@@ -159,7 +159,7 @@ private:
         noteFft.performRealOnlyForwardTransform (noteBuf.get(), true);
         const double sr = sampleRate.load(), n = noteSize;
         auto pw = [&] (int k) { const double a = noteBuf[2 * k], b = noteBuf[2 * k + 1]; return a * a + b * b; };
-        const int k0 = juce::jmax (3, (int) std::floor (50.0 * n / sr)), k1 = juce::jmin (noteSize / 2 - 3, (int) std::ceil (5000.0 * n / sr));
+        const int k0 = juce::jmax (3, (int) std::floor (25.0 * n / sr)), k1 = juce::jmin (noteSize / 2 - 3, (int) std::ceil (5000.0 * n / sr));
         struct Peak { double f, a; };
         std::vector<Peak> peaks; peaks.reserve (256);
         double pmax = 0;
